@@ -1,0 +1,1442 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Судоку</title>
+<meta name="description" content="Классическая судоку 9×9 с заметками, подсказками и четырьмя уровнями сложности">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
+  canvas { display: block; }
+  button { font: inherit; color: inherit; }
+  #hud { position: fixed; inset: 14px 22px auto 22px; z-index: 10; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 14px; pointer-events: none; }
+  .hud-left { justify-self: start; display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .hud-left strong { font-size: 19px; letter-spacing: 3px; color: var(--foreground); }
+  #difficulty { display: inline-block; padding: 4px 10px; border-radius: 999px; background: var(--accent); color: var(--background); font-size: 11px; font-weight: 800; letter-spacing: 1.5px; white-space: nowrap; transition: background .2s ease; }
+  #status { font-size: 12px; font-weight: 700; color: var(--yellow); white-space: nowrap; opacity: 0; transition: opacity .18s ease; overflow: hidden; text-overflow: ellipsis; max-width: 38vw; }
+  #status.show { opacity: 1; }
+  #status.good { color: var(--green); }
+  #status.bad { color: var(--red); }
+  .hud-center { justify-self: center; display: flex; align-items: baseline; gap: 9px; }
+  .clock-label { font-size: 10px; letter-spacing: 2px; color: color-mix(in srgb, var(--foreground) 52%, var(--background)); }
+  #score { display: inline-block; min-width: 78px; text-align: center; font-size: 27px; line-height: 1; font-weight: 800; letter-spacing: 1px; color: var(--foreground); font-variant-numeric: tabular-nums; }
+  .hud-right { justify-self: end; font-size: 13px; letter-spacing: 1px; white-space: nowrap; }
+  .hud-right .best-val { color: var(--accent); font-weight: 800; font-size: 17px; margin-left: 5px; font-variant-numeric: tabular-nums; }
+  #labels { position: fixed; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
+  .vcell { position: absolute; left: 0; top: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; user-select: none; white-space: nowrap; transition: color .1s linear; }
+  .vcell .big { display: block; }
+  .vcell.given .big { color: color-mix(in srgb, var(--foreground) 88%, var(--background)); }
+  .vcell.user .big { color: var(--accent); }
+  .vcell.same .big { color: var(--yellow); }
+  .vcell.sel .big { color: var(--foreground); text-shadow: 0 0 16px color-mix(in srgb, var(--accent) 70%, transparent); }
+  .vcell.bad .big, .vcell.bad.same .big { color: var(--red); text-shadow: 0 0 14px color-mix(in srgb, var(--red) 55%, transparent); }
+  .vcell .notes { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); width: 3.15em; height: 3.15em; font-size: 0.4em; font-weight: 700; line-height: 1; text-align: center; }
+  .vcell .notes i { display: grid; place-items: center; font-style: normal; opacity: 0; color: color-mix(in srgb, var(--foreground) 66%, var(--background)); }
+  .vcell .notes i.on { opacity: 1; }
+  .vcell.sel .notes i.on { color: var(--foreground); }
+  #dock { position: fixed; left: 50%; bottom: 14px; z-index: 6; transform: translateX(-50%) translateY(14px); display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 9px; max-width: calc(100vw - 20px); padding: 9px 11px; border-radius: 18px; background: color-mix(in srgb, var(--background) 86%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 15%, transparent); box-shadow: 0 14px 44px color-mix(in srgb, var(--background) 55%, transparent); backdrop-filter: blur(10px); opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease; box-sizing: border-box; }
+  #dock.show { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+  #dock button { cursor: pointer; border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); background: color-mix(in srgb, var(--foreground) 6%, transparent); transition: transform .08s ease, background .12s ease, border-color .12s ease, color .12s ease; }
+  #dock button:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); border-color: color-mix(in srgb, var(--accent) 62%, transparent); }
+  #dock button:active { transform: translateY(1px) scale(.97); }
+  #numpad { display: grid; grid-template-columns: repeat(9, 40px); gap: 6px; }
+  #numpad button { position: relative; height: 46px; padding: 2px 0 0; border-radius: 11px; font-size: 21px; font-weight: 800; color: var(--foreground); }
+  #numpad button small { position: absolute; right: 5px; bottom: 2px; font-size: 9px; font-weight: 700; color: color-mix(in srgb, var(--foreground) 48%, var(--background)); font-variant-numeric: tabular-nums; }
+  #numpad button.done { opacity: .34; }
+  .dock-sep { width: 1px; height: 32px; background: color-mix(in srgb, var(--foreground) 16%, transparent); flex: none; }
+  #tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  #tools button { height: 38px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; border-radius: 10px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  #tools button .key { padding: 2px 5px; border-radius: 5px; background: color-mix(in srgb, var(--foreground) 10%, transparent); font-size: 10px; color: color-mix(in srgb, var(--foreground) 72%, var(--background)); }
+  #tools button i { font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: .5px; color: var(--accent); }
+  #tools button.active { background: var(--accent); color: var(--background); border-color: var(--accent); }
+  #tools button.active .key, #tools button.active i { color: var(--background); }
+  #tools button.active .key { background: color-mix(in srgb, var(--background) 20%, transparent); }
+  #tools button:disabled { opacity: .36; cursor: default; pointer-events: none; }
+  .screen { position: fixed; inset: 0; z-index: 20; display: none; place-items: center; padding: 18px; box-sizing: border-box; text-align: center; pointer-events: none; background: color-mix(in srgb, var(--background) 58%, transparent); backdrop-filter: blur(3px); }
+  .screen.show { display: grid; }
+  .screen > div { width: min(680px, 93vw); box-sizing: border-box; padding: 30px 38px 28px; border-radius: 22px; background: color-mix(in srgb, var(--background) 92%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 16%, transparent); box-shadow: 0 24px 80px color-mix(in srgb, var(--background) 62%, transparent); pointer-events: none; }
+  .screen button, .screen [data-click] { pointer-events: auto; }
+  .screen h1 { margin: 0 0 14px; font-size: clamp(44px, 6vw, 68px); line-height: 1; letter-spacing: 5px; color: var(--accent); }
+  .screen p { margin: 9px 0; font-size: 16px; line-height: 1.55; }
+  .eyebrow { margin-bottom: 10px !important; font-size: 11px !important; letter-spacing: 3px; color: color-mix(in srgb, var(--foreground) 56%, var(--background)); }
+  .key { color: var(--accent); font-weight: 800; }
+  .dim { color: color-mix(in srgb, var(--foreground) 55%, var(--background)); }
+  #difficulty-picker { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 18px 0 14px; }
+  #difficulty-picker button, .ghost-btn { cursor: pointer; padding: 9px 16px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--foreground) 20%, transparent); background: color-mix(in srgb, var(--foreground) 6%, transparent); color: var(--foreground); font-size: 12px; font-weight: 700; letter-spacing: 1px; transition: transform .08s ease, background .12s ease, border-color .12s ease; }
+  #difficulty-picker button:hover, .ghost-btn:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); border-color: color-mix(in srgb, var(--accent) 62%, transparent); }
+  #difficulty-picker button.selected { background: var(--accent); color: var(--background); border-color: var(--accent); font-weight: 800; }
+  #difficulty-picker button:active, .ghost-btn:active { transform: translateY(1px) scale(.98); }
+  .screen button.primary { cursor: pointer; margin-top: 12px; padding: 12px 28px; border-radius: 12px; border: 1px solid var(--accent); background: var(--accent); color: var(--background); font-size: 15px; font-weight: 800; letter-spacing: 1px; transition: transform .08s ease, filter .12s ease; }
+  .screen button.primary:hover { filter: brightness(1.12); }
+  .screen button.primary:active { transform: translateY(1px) scale(.98); }
+  .screen-actions { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .screen-actions button.primary { margin-top: 0; }
+  #help table { margin: 14px auto; border-spacing: 16px 6px; font-size: 15px; text-align: left; }
+  #help td { vertical-align: top; }
+  #help td:first-child { white-space: nowrap; text-align: right; }
+  @media (max-width: 1080px) {
+    #numpad { grid-template-columns: repeat(9, 37px); gap: 5px; }
+    #tools button .key { display: none; }
+    #tools button { padding: 0 9px; }
+    #status { display: none; }
+  }
+  @media (max-width: 820px) {
+    #hud { inset: 10px 14px auto 14px; }
+    .clock-label, .hud-right .best-label { display: none; }
+    .hud-left strong { font-size: 15px; letter-spacing: 2px; }
+    #score { font-size: 22px; min-width: 62px; }
+    #dock { flex-direction: column; gap: 7px; padding: 8px 9px; bottom: 10px; }
+    .dock-sep { display: none; }
+    #numpad { grid-template-columns: repeat(9, 34px); }
+    #numpad button { height: 40px; font-size: 18px; }
+    #tools { gap: 5px; }
+    #tools button { height: 32px; font-size: 11px; padding: 0 8px; }
+    .screen > div { padding: 24px 20px 22px; }
+    .screen p { font-size: 14px; }
+    #help table { font-size: 13px; border-spacing: 10px 5px; }
+  }
+</style>
+<!-- three.js 0.180 and its bloom passes, as one global THREE (MIT, see
+     THIRD_PARTY_NOTICES.md). Kept beside the game so it also works outside
+     Game Vibes; a page opened from a file can load a script but not a module. -->
+<script src="./three.min.js"></script>
+</head>
+<body>
+<div id="hud">
+  <div class="hud-left">
+    <strong>СУДОКУ</strong>
+    <span id="difficulty">ЛЁГКИЙ</span>
+    <span id="status"></span>
+  </div>
+  <div class="hud-center"><span class="clock-label">ВРЕМЯ</span><span id="score">0:00</span></div>
+  <div class="hud-right"><span class="dim best-label">РЕКОРД</span><span class="best-val" id="best">—</span></div>
+</div>
+
+<div id="labels" aria-hidden="true"></div>
+
+<div id="dock" aria-label="Панель ввода">
+  <div id="numpad">
+    <button type="button" data-num="1">1<small>9</small></button>
+    <button type="button" data-num="2">2<small>9</small></button>
+    <button type="button" data-num="3">3<small>9</small></button>
+    <button type="button" data-num="4">4<small>9</small></button>
+    <button type="button" data-num="5">5<small>9</small></button>
+    <button type="button" data-num="6">6<small>9</small></button>
+    <button type="button" data-num="7">7<small>9</small></button>
+    <button type="button" data-num="8">8<small>9</small></button>
+    <button type="button" data-num="9">9<small>9</small></button>
+  </div>
+  <div class="dock-sep"></div>
+  <div id="tools">
+    <button type="button" id="btn-notes"><span class="key">N</span>Заметки <i id="notes-state">ВЫКЛ</i></button>
+    <button type="button" id="btn-undo"><span class="key">Z</span>Отменить</button>
+    <button type="button" id="btn-erase"><span class="key">Del</span>Стереть</button>
+    <button type="button" id="btn-hint"><span class="key">H</span>Подсказка <i id="hint-count">3</i></button>
+    <button type="button" id="btn-new">Новая</button>
+  </div>
+</div>
+
+<div id="title" class="screen show"><div>
+  <p class="eyebrow">ЛОГИЧЕСКАЯ ГОЛОВОЛОМКА 9×9</p>
+  <h1>СУДОКУ</h1>
+  <p>Заполните все клетки цифрами от 1 до 9 так, чтобы в каждой строке, каждом столбце и каждом квадрате 3×3 цифры не повторялись.</p>
+  <div id="difficulty-picker">
+    <button type="button" data-level="0">ЛЁГКИЙ</button>
+    <button type="button" data-level="1">СРЕДНИЙ</button>
+    <button type="button" data-level="2">СЛОЖНЫЙ</button>
+    <button type="button" data-level="3">ЭКСПЕРТ</button>
+  </div>
+  <p><span class="key">←↑↓→</span> / <span class="key">WASD</span> — выбрать клетку · <span class="key">1–9</span> — вписать цифру · <span class="key">N</span> — заметки · <span class="key">H</span> — подсказка</p>
+  <div class="screen-actions"><button type="button" class="primary" id="start-btn">Начать игру</button></div>
+  <p class="dim">Мышь тоже работает · <span class="key">Space</span> — старт · <span class="key">?</span> — все управления<br>Каждая решённая головоломка открывает следующий уровень сложности.</p>
+</div></div>
+
+<div id="paused" class="screen"><div>
+  <h1>ПАУЗА</h1>
+  <p>Таймер остановлен. Нажмите <span class="key">Esc</span>, чтобы продолжить.</p>
+  <p class="leave">Нажмите <span class="key">Q</span>, чтобы вернуться в Game Vibes</p>
+  <div class="screen-actions">
+    <button type="button" class="primary" id="resume-btn">Продолжить</button>
+    <button type="button" class="ghost-btn" id="pause-new-btn">Новая головоломка</button>
+  </div>
+</div></div>
+
+<div id="over" class="screen"><div>
+  <h1 id="over-title">ИГРА ОКОНЧЕНА</h1>
+  <p id="over-detail"></p>
+  <p id="over-best" class="key"></p>
+  <p><span class="key">Space</span> или <span class="key">Enter</span> — продолжить</p>
+  <div class="screen-actions"><button type="button" class="primary" id="again-btn">Играть ещё</button></div>
+</div></div>
+
+<div id="help" class="screen"><div>
+  <h1>УПРАВЛЕНИЕ</h1>
+  <table>
+    <tr><td class="key">← ↑ ↓ → / WASD</td><td>Перемещать курсор по полю</td></tr>
+    <tr><td class="key">1–9</td><td>Вписать цифру или поставить заметку</td></tr>
+    <tr><td class="key">0 / Backspace / Delete</td><td>Стереть цифру или заметки из клетки</td></tr>
+    <tr><td class="key">N</td><td>Включить или выключить режим заметок</td></tr>
+    <tr><td class="key">Z</td><td>Отменить последний ход</td></tr>
+    <tr><td class="key">H</td><td>Подсказка: открыть одну клетку</td></tr>
+    <tr><td class="key">Мышь</td><td>Левый клик — выбрать клетку, правый — стереть</td></tr>
+    <tr><td class="key">Esc / P</td><td>Пауза, продолжить, назад с титульного экрана</td></tr>
+    <tr><td class="key">Q</td><td>Выйти в Game Vibes с экрана паузы</td></tr>
+    <tr><td class="key">M</td><td>Звук вкл / выкл</td></tr>
+    <tr><td class="key">?</td><td>Эта справка</td></tr>
+  </table>
+  <p class="dim">Нажмите любую клавишу, чтобы закрыть</p>
+</div></div>
+
+<script type="module">
+
+// =============================================================================
+// SETTINGS — change these.
+// NAME namespaces saved data. PALETTE is the desktop's theme, which Game Vibes hands the game
+// as it opens; the colours written here only stand in without one, so leave them and take
+// every colour in the game from PALETTE.
+// =============================================================================
+const NAME = 'sudoku';
+const PALETTE = themed({
+  mode: 'dark',
+  background: '#1a1b26', foreground: '#a9b1d6', accent: '#7aa2f7', muted: '#414868',
+  red: '#f7768e', green: '#9ece6a', yellow: '#e0af68', blue: '#7aa2f7', magenta: '#ad8ee6', cyan: '#449dab', orange: '#eb927b',
+});
+const BEST_IS = 'lower';                 // 'lower' for times and move counts: then only a won round can set it
+const formatScore = value => {
+  const total = Math.max(0, Math.floor(Number(value) || 0));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
+const KEY_REPEAT = true;                 // true: a held move key repeats, for cursors on boards and cards
+
+// =============================================================================
+// THE FRAME, PART ONE: what the game builds on. Keep it; change only ACTIONS, the camera,
+// the lights and the fog. The game may use: renderer, scene, camera, sun, fitCamera, saved,
+// FIXED_SEED, random, isHeld, wasPressed, pointer, wasClicked, pick, pickPlane, sound, noise,
+// score, best, state, shake, $. Names starting with _ are the frame's alone.
+// =============================================================================
+
+// omarchy-games-vibes-launch opens the game as index.html#palette=<the current theme as JSON>, and
+// `omarchy agent look page --theme` does the same for another theme. #seed=1 replays the same round.
+function launchParam(name) {
+  return new URLSearchParams(location.hash.slice(1)).get(name);
+}
+
+function themed(fallback) {
+  let current = {};
+  try { current = JSON.parse(launchParam('palette') ?? '{}'); } catch {}
+  const palette = { ...fallback };
+  for (const key of Object.keys(fallback)) {
+    const value = current[key];
+    if (key === 'mode' ? value === 'light' || value === 'dark' : /^#[0-9a-f]{6}$/i.test(value ?? '')) palette[key] = value;
+  }
+  return palette;
+}
+
+for (const [key, value] of Object.entries(PALETTE)) document.documentElement.style.setProperty(`--${key}`, value);
+
+// Saved data. Storage can fail or hold junk; the game must still run.
+const saved = {
+  get(key, fallback) { try { const v = JSON.parse(localStorage.getItem(`omarchy-game:${NAME}:${key}`)); return v ?? fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(`omarchy-game:${NAME}:${key}`, JSON.stringify(value)); } catch {} },
+  remove(key) { try { localStorage.removeItem(`omarchy-game:${NAME}:${key}`); } catch {} },
+};
+
+// Seeded randomness, so #seed=1 plays the same round on every run.
+const FIXED_SEED = launchParam('seed') !== null;
+let _seed = Number(launchParam('seed') ?? Date.now()) >>> 0;
+function random() {
+  _seed = (_seed + 0x6d2b79f5) >>> 0;
+  let t = Math.imul(_seed ^ (_seed >>> 15), _seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+// Without WebGL nothing can draw, so say so in the window rather than show a title screen that never starts.
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+} catch (error) {
+  for (const screen of document.querySelectorAll('.screen, #hud')) screen.remove();
+  document.body.insertAdjacentHTML('beforeend', '<div class="screen show"><div><h1>NO 3D</h1><p>This game needs WebGL, and the browser could not start it on this computer.</p><p class="dim"></p></div></div>');
+  document.querySelector('.screen .dim').textContent = error.message;
+  addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.code === 'Escape' || event.key.toLowerCase() === 'q') history.back();
+  });
+  throw error;
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(PALETTE.background);
+scene.fog = new THREE.Fog(PALETTE.background, 30, 70);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 200);
+
+// Lit this way, a MeshStandardMaterial shows close to its PALETTE colour in dark and light themes alike.
+const _light = PALETTE.mode === 'light';
+scene.add(new THREE.HemisphereLight('#ffffff', PALETTE.background, _light ? 0.7 : 0.9));
+const sun = new THREE.DirectionalLight('#ffffff', _light ? 1.2 : 1.5);
+sun.position.set(6, 15, 8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 50 });
+scene.add(sun);
+
+// Aim the camera down at a width × depth area around target, tilted from the horizontal, and back it
+// off until all four corners of the area are inside the window with a margin. Call it from resized().
+function fitCamera(width, depth, { tilt = 0.9, target = [0, 0, 0], margin = 0.9 } = {}) {
+  const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => new THREE.Vector3(target[0] + x * width / 2, target[1], target[2] + z * depth / 2));
+  const place = distance => {
+    camera.position.set(target[0], target[1] + distance * Math.sin(tilt), target[2] + distance * Math.cos(tilt));
+    camera.lookAt(...target);
+    camera.updateMatrixWorld();
+  };
+  const fits = () => corners.every(corner => {
+    if (corner.clone().applyMatrix4(camera.matrixWorldInverse).z >= 0) return false;   // behind the camera
+    const p = corner.clone().project(camera);
+    return Math.abs(p.x) <= margin && Math.abs(p.y) <= margin;
+  });
+  let near = 0.5, far = 1000;
+  for (let i = 0; i < 40; i++) {
+    const distance = (near + far) / 2;
+    place(distance);
+    if (fits()) far = distance; else near = distance;
+  }
+  place(far);
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  if (typeof resized === 'function') resized();
+});
+
+// Keys. isHeld() is what is down now. wasPressed() is what went down since it was last asked: once per
+// frame for the screens, and once per simulation step inside update(), so a press is never lost or doubled.
+const ACTIONS = {
+  left: ['ArrowLeft', 'a'], right: ['ArrowRight', 'd'], up: ['ArrowUp', 'w'], down: ['ArrowDown', 's'],
+  action: ['Space', 'Enter'], pause: ['Escape', 'p'], leave: ['q'], mute: ['m'], help: ['/', '?'],
+  notes: ['n'], hint: ['h'], undo: ['z', 'u'], erase: ['Backspace', 'Delete', 'Digit0', 'Numpad0'],
+  num1: ['Digit1', 'Numpad1'], num2: ['Digit2', 'Numpad2'], num3: ['Digit3', 'Numpad3'],
+  num4: ['Digit4', 'Numpad4'], num5: ['Digit5', 'Numpad5'], num6: ['Digit6', 'Numpad6'],
+  num7: ['Digit7', 'Numpad7'], num8: ['Digit8', 'Numpad8'], num9: ['Digit9', 'Numpad9'],
+};
+const keyBinding = event => {
+  const key = event.key.toLowerCase();
+  return /^[a-z/?]$/.test(key) ? key : event.code;
+};
+const _held = new Map(), _pressed = new Set(), _stepPressed = new Set();
+let _inStep = false;
+const isHeld = action => [..._held.values()].some(key => ACTIONS[action].includes(key));
+const wasPressed = action => ACTIONS[action].some(key => (_inStep ? _stepPressed : _pressed).has(key));
+addEventListener('keydown', event => {
+  const key = (event.repeat && _held.get(event.code)) || keyBinding(event);
+  if (Object.values(ACTIONS).flat().includes(key)) event.preventDefault();
+  const moving = ['left', 'right', 'up', 'down'].some(action => ACTIONS[action].includes(key));
+  if (!event.repeat || (KEY_REPEAT && moving)) { _pressed.add(key); _stepPressed.add(key); }
+  _held.set(event.code, key);
+  _unlockSound();
+});
+addEventListener('keyup', event => _held.delete(event.code));
+addEventListener('blur', () => _held.clear());
+
+// The mouse, for games that want it. pointer.x/y run -1..1 across the window; wasClicked(button) works
+// like wasPressed (0 left, 1 middle, 2 right); pick(objects) is the nearest hit under the pointer, or null.
+const pointer = new THREE.Vector2(), _clicks = new Set(), _stepClicks = new Set(), _raycaster = new THREE.Raycaster();
+const wasClicked = (button = 0) => (_inStep ? _stepClicks : _clicks).has(button);
+renderer.domElement.addEventListener('pointermove', event => pointer.set(event.clientX / innerWidth * 2 - 1, -(event.clientY / innerHeight) * 2 + 1));
+renderer.domElement.addEventListener('pointerdown', event => { _clicks.add(event.button); _stepClicks.add(event.button); _unlockSound(); });
+renderer.domElement.addEventListener('contextmenu', event => event.preventDefault());
+document.addEventListener('mousedown', event => { if (event.target.closest('button')) event.preventDefault(); });  // a clicked button must not keep focus for Space
+function pick(objects) {
+  _raycaster.setFromCamera(pointer, camera);
+  return _raycaster.intersectObjects(objects, true)[0] ?? null;
+}
+function pickPlane(y = 0) {
+  _raycaster.setFromCamera(pointer, camera);
+  return _raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), new THREE.Vector3());
+}
+
+// Sound, synthesized so the game stays one file. Browsers allow it only after a key press or click.
+let _audio = null, _muted = saved.get('muted', false);
+function _unlockSound() {
+  try { _audio ??= new AudioContext(); _audio.resume(); } catch {}
+}
+function sound(freq = 440, seconds = 0.1, type = 'square', slideTo = freq, volume = 0.15) {
+  if (_muted || _audio?.state !== 'running') return;
+  const t = _audio.currentTime, osc = _audio.createOscillator(), gain = _audio.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(1, slideTo), t + seconds);
+  gain.gain.setValueAtTime(volume, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+  osc.connect(gain).connect(_audio.destination);
+  osc.start(t);
+  osc.stop(t + seconds);
+}
+// Noise for knocks, thuds, explosions and mechanical clicks: lower `tone` sounds duller.
+function noise(seconds = 0.15, volume = 0.2, tone = 2000) {
+  if (_muted || _audio?.state !== 'running') return;
+  const t = _audio.currentTime, buffer = _audio.createBuffer(1, Math.ceil(_audio.sampleRate * seconds), _audio.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  const source = _audio.createBufferSource(), filter = _audio.createBiquadFilter(), gain = _audio.createGain();
+  source.buffer = buffer;
+  filter.type = 'lowpass';
+  filter.frequency.value = tone;
+  gain.gain.setValueAtTime(volume, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+  source.connect(filter).connect(gain).connect(_audio.destination);
+  source.start(t);
+}
+
+const $ = id => document.getElementById(id);
+let state = 'title', score = 0, best = saved.get('best', null), shake = 0;
+let _helpFrom = 'title';
+
+// =============================================================================
+// THE GAME — СУДОКУ
+//   build()            once, at load: 3D board, particles, labels, buttons
+//   reset()            before every round: new or restored puzzle
+//   update(dt)         every fixed step while playing: cursor and cell actions
+//   draw(dt)           every frame in every state: tile colours, effects, labels
+//   resized()          at load and when the window changes: fit the board
+//   screenInput(key)   unused; title/end screens use Space, Enter, click and buttons
+//   endRound(won, …)   called when the grid is complete and correct
+// =============================================================================
+const LEVELS = [
+  { name: 'ЛЁГКИЙ', clues: 42, hints: 3 },
+  { name: 'СРЕДНИЙ', clues: 34, hints: 3 },
+  { name: 'СЛОЖНЫЙ', clues: 28, hints: 2 },
+  { name: 'ЭКСПЕРТ', clues: 24, hints: 2 },
+];
+const LEVEL_COLORS = ['green', 'accent', 'yellow', 'red'];
+const BASE_Y = 0.12;
+
+const POPCOUNT = new Uint8Array(512), BIT_DIGIT = new Uint8Array(512);
+for (let m = 1; m < 512; m++) POPCOUNT[m] = POPCOUNT[m >> 1] + (m & 1);
+for (let d = 1; d <= 9; d++) BIT_DIGIT[1 << (d - 1)] = d;
+
+// Palette colours as THREE.Color, and the tile tints mixed from them. Nothing here is a literal hex.
+const T = {
+  bg: new THREE.Color(PALETTE.background), fg: new THREE.Color(PALETTE.foreground),
+  accent: new THREE.Color(PALETTE.accent), muted: new THREE.Color(PALETTE.muted),
+  red: new THREE.Color(PALETTE.red), green: new THREE.Color(PALETTE.green),
+  yellow: new THREE.Color(PALETTE.yellow), cyan: new THREE.Color(PALETTE.cyan),
+  orange: new THREE.Color(PALETTE.orange), magenta: new THREE.Color(PALETTE.magenta),
+};
+const mixColor = (a, b, t) => a.clone().lerp(b, t);
+const TILE = {
+  empty: mixColor(T.bg, T.fg, 0.045),
+  given: mixColor(T.bg, T.muted, 0.72),
+  user: mixColor(T.bg, T.accent, 0.15),
+  peer: mixColor(T.bg, T.accent, 0.22),
+  same: mixColor(T.bg, T.yellow, 0.32),
+  selected: mixColor(T.bg, T.accent, 0.48),
+  bad: mixColor(T.bg, T.red, 0.38),
+  solved: mixColor(T.bg, T.green, 0.46),
+};
+
+let levelIndex = 0;
+if (!FIXED_SEED) {
+  const storedLevel = Number(saved.get('level', 0));
+  if (Number.isInteger(storedLevel)) levelIndex = Math.min(3, Math.max(0, storedLevel));
+}
+
+let puzzle = new Uint8Array(81), solution = new Uint8Array(81), board = new Uint8Array(81), notes = new Int16Array(81);
+let selected = 0, noteMode = false, hintsUsed = 0, mistakes = 0, elapsed = 0;
+let undoStack = [], hoverIndex = -1, booted = false;
+const errFlash = new Float32Array(81), popAnim = new Float32Array(81), hintGlow = new Float32Array(81);
+let solvedGlow = 0, saveDelay = 2, statusTimer = 0, toastText = '', toastKind = '';
+let statusSeen = '', uiSeen = '', stateSeen = '';
+let animTime = 0, metricsDirty = true, labelFontPx = 0, notesFontPx = 0;
+
+let cells = [], cellMats = [], cellGeo = null, gems = [], ringGroup = null, particles = null;
+let labelEls = [], labelSig = [], numBtns = [], dockEl = null, labelLayer = null;
+let composer = null, bloomPass = null;
+const _proj = new THREE.Vector3();
+
+// -----------------------------------------------------------------------------
+// Sudoku generator and solver, all driven by the template's seeded random().
+// -----------------------------------------------------------------------------
+function generateSolution() {
+  const grid = new Uint8Array(81);
+  const rows = new Int16Array(9), cols = new Int16Array(9), boxes = new Int16Array(9);
+  function fill(pos) {
+    if (pos === 81) return true;
+    const r = (pos / 9) | 0, c = pos % 9, b = ((r / 3) | 0) * 3 + ((c / 3) | 0);
+    const avail = ~(rows[r] | cols[c] | boxes[b]) & 0x1ff;
+    if (!avail) return false;
+    const cand = [];
+    for (let d = 1; d <= 9; d++) if (avail & (1 << (d - 1))) cand.push(d);
+    for (let i = cand.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      const tmp = cand[i]; cand[i] = cand[j]; cand[j] = tmp;
+    }
+    for (let k = 0; k < cand.length; k++) {
+      const d = cand[k], bit = 1 << (d - 1);
+      grid[pos] = d; rows[r] |= bit; cols[c] |= bit; boxes[b] |= bit;
+      if (fill(pos + 1)) return true;
+      grid[pos] = 0; rows[r] ^= bit; cols[c] ^= bit; boxes[b] ^= bit;
+    }
+    return false;
+  }
+  fill(0);
+  return grid;
+}
+
+// Count solutions up to `limit` with bitmasks and a most-constrained-cell search. Leaves `grid` unchanged.
+function countSolutions(grid, limit = 2) {
+  const rows = new Int16Array(9), cols = new Int16Array(9), boxes = new Int16Array(9);
+  for (let i = 0; i < 81; i++) {
+    const v = grid[i];
+    if (!v) continue;
+    const r = (i / 9) | 0, c = i % 9, b = ((r / 3) | 0) * 3 + ((c / 3) | 0);
+    const bit = 1 << (v - 1);
+    if ((rows[r] | cols[c] | boxes[b]) & bit) return 0;
+    rows[r] |= bit; cols[c] |= bit; boxes[b] |= bit;
+  }
+  let count = 0;
+  function search() {
+    if (count >= limit) return;
+    let best = -1, bestMask = 0, bestCount = 10;
+    for (let i = 0; i < 81; i++) {
+      if (grid[i] !== 0) continue;
+      const r = (i / 9) | 0, c = i % 9, b = ((r / 3) | 0) * 3 + ((c / 3) | 0);
+      const mask = ~(rows[r] | cols[c] | boxes[b]) & 0x1ff;
+      const n = POPCOUNT[mask];
+      if (n === 0) return;
+      if (n < bestCount) {
+        best = i; bestMask = mask; bestCount = n;
+        if (n === 1) break;
+      }
+    }
+    if (best === -1) { count++; return; }
+    const r = (best / 9) | 0, c = best % 9, b = ((r / 3) | 0) * 3 + ((c / 3) | 0);
+    let mask = bestMask;
+    while (mask && count < limit) {
+      const bit = mask & -mask;
+      mask -= bit;
+      const d = BIT_DIGIT[bit];
+      grid[best] = d; rows[r] |= bit; cols[c] |= bit; boxes[b] |= bit;
+      search();
+      grid[best] = 0; rows[r] ^= bit; cols[c] ^= bit; boxes[b] ^= bit;
+    }
+  }
+  search();
+  return count;
+}
+
+function makePuzzle(sol, targetClues) {
+  const p = sol.slice();
+  const order = Array.from({ length: 81 }, (_, i) => i);
+  for (let i = 80; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    const tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+  }
+  let clues = 81;
+  for (const idx of order) {
+    if (clues <= targetClues) break;
+    const keep = p[idx];
+    p[idx] = 0;
+    if (countSolutions(p, 2) === 1) clues--;
+    else p[idx] = keep;
+  }
+  return p;
+}
+
+function createPuzzle(level) {
+  const tries = level.clues <= 28 ? 4 : 1;   // dig harder puzzles a few times, keep the fewest clues
+  let bestSol = null, bestPuz = null, bestClues = 82;
+  for (let t = 0; t < tries; t++) {
+    const sol = generateSolution();
+    const puz = makePuzzle(sol, level.clues);
+    let clues = 0;
+    for (let i = 0; i < 81; i++) if (puz[i]) clues++;
+    if (clues < bestClues) { bestClues = clues; bestSol = sol; bestPuz = puz; }
+    if (bestClues <= level.clues) break;
+  }
+  return { sol: bestSol, puz: bestPuz };
+}
+
+// -----------------------------------------------------------------------------
+// Saving and restoring an unfinished round.
+// -----------------------------------------------------------------------------
+const digitsToString = arr => Array.from(arr, v => String(v)).join('');
+
+function parseDigits(text) {
+  if (typeof text !== 'string' || text.length !== 81 || !/^[0-9]{81}$/.test(text)) return null;
+  const arr = new Uint8Array(81);
+  for (let i = 0; i < 81; i++) arr[i] = text.charCodeAt(i) - 48;
+  return arr;
+}
+
+function saveState() {
+  if (FIXED_SEED || (state !== 'playing' && state !== 'paused')) return;
+  saved.set('state', {
+    v: 1, level: levelIndex, puzzle: digitsToString(puzzle), solution: digitsToString(solution),
+    board: digitsToString(board), notes: Array.from(notes), elapsed: Math.round(elapsed * 10) / 10,
+    hintsUsed, mistakes, selected, noteMode,
+  });
+}
+
+function restoreState() {
+  if (FIXED_SEED) return false;
+  const s = saved.get('state', null);
+  if (!s || typeof s !== 'object' || s.v !== 1) return false;
+  const puz = parseDigits(s.puzzle), sol = parseDigits(s.solution), brd = parseDigits(s.board);
+  if (!puz || !sol || !brd) return false;
+  if (!Number.isInteger(s.level) || s.level < 0 || s.level > 3) return false;
+  for (let i = 0; i < 81; i++) {
+    if (sol[i] === 0) return false;
+    if (puz[i] !== 0 && puz[i] !== sol[i]) return false;
+    if (puz[i] !== 0 && brd[i] !== puz[i]) return false;      // giveaways are never editable
+  }
+  if (!Array.isArray(s.notes) || s.notes.length !== 81) return false;
+  const nt = new Int16Array(81);
+  for (let i = 0; i < 81; i++) {
+    const n = Number(s.notes[i]);
+    if (!Number.isInteger(n) || n < 0 || n > 511) return false;
+    nt[i] = brd[i] !== 0 ? 0 : n;
+  }
+  let full = true;
+  for (let i = 0; i < 81; i++) if (brd[i] !== sol[i]) { full = false; break; }
+  if (full) return false;                                     // a solved board is never restored
+  const lv = LEVELS[s.level];
+  const h = Number(s.hintsUsed), m = Number(s.mistakes), t = Number(s.elapsed), sel = Number(s.selected);
+  if (!Number.isInteger(h) || h < 0 || h > lv.hints) return false;
+  if (!Number.isInteger(m) || m < 0 || m > 9999) return false;
+  if (!Number.isFinite(t) || t < 0 || t > 86400 * 7) return false;
+  if (!Number.isInteger(sel) || sel < 0 || sel > 80) return false;
+  levelIndex = s.level; puzzle = puz; solution = sol; board = brd; notes = nt;
+  hintsUsed = h; mistakes = m; elapsed = t; selected = sel; noteMode = !!s.noteMode;
+  undoStack = []; saveDelay = 2;
+  return true;
+}
+
+// -----------------------------------------------------------------------------
+// 3D world: a beveled puzzle tray, bevelled tiles, raised rails, orbiting rings,
+// floating dust and corner gems. Everything reused is created once here.
+// -----------------------------------------------------------------------------
+function roundedRectShape(w, h, r) {
+  const s = new THREE.Shape();
+  const x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y);
+  s.lineTo(x + w - r, y);
+  s.quadraticCurveTo(x + w, y, x + w, y + r);
+  s.lineTo(x + w, y + h - r);
+  s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h);
+  s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r);
+  s.quadraticCurveTo(x, y, x + r, y);
+  return s;
+}
+
+// A rounded, beveled slab whose top face sits at local y = 0 and whose body hangs below it.
+function slabGeometry(size, thickness, radius, bevel) {
+  const shape = roundedRectShape(Math.max(0.01, size - bevel * 2), Math.max(0.01, size - bevel * 2), Math.max(0.01, radius - bevel));
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.01, thickness - bevel * 2), steps: 1, curveSegments: 5,
+    bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2,
+  });
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, -(thickness - bevel), 0);
+  return geo;
+}
+
+function setupWorld() {
+  // Floor: unlit page colour, with a shadow catcher just above it.
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshBasicMaterial({ color: PALETTE.background }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -0.80;
+  scene.add(floor);
+  const shadows = new THREE.Mesh(floor.geometry, new THREE.ShadowMaterial({ opacity: PALETTE.mode === 'dark' ? 0.42 : 0.22 }));
+  shadows.rotation.x = -Math.PI / 2;
+  shadows.position.y = -0.79;
+  shadows.receiveShadow = true;
+  scene.add(shadows);
+
+  // Slow orbiting dashed rings under the tray.
+  ringGroup = new THREE.Group();
+  ringGroup.position.y = -0.77;
+  const ringSpecs = [
+    { r: 6.95, w: 0.036, color: T.accent, opacity: PALETTE.mode === 'dark' ? 0.48 : 0.34, arcs: [[0.15, 1.35], [1.76, 2.16], [4.2, 1.46]] },
+    { r: 7.72, w: 0.024, color: T.muted, opacity: PALETTE.mode === 'dark' ? 0.70 : 0.45, arcs: [[0.55, 2.75], [3.65, 2.45]] },
+    { r: 8.85, w: 0.028, color: T.yellow, opacity: PALETTE.mode === 'dark' ? 0.38 : 0.27, arcs: [[2.05, 0.92], [3.38, 1.82], [5.58, 1.1]] },
+  ];
+  ringSpecs.forEach((spec, idx) => {
+    const mat = new THREE.MeshBasicMaterial({ color: spec.color, transparent: true, opacity: spec.opacity, side: THREE.DoubleSide, depthWrite: false });
+    for (const [start, len] of spec.arcs) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(spec.r, spec.r + spec.w, 64, 1, start, len), mat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = idx * 0.002;
+      ringGroup.add(ring);
+    }
+  });
+  scene.add(ringGroup);
+
+  // Two-tier tray: a muted plinth and an accent rim peeking out below it.
+  const baseMat = new THREE.MeshStandardMaterial({ color: mixColor(T.bg, T.muted, 0.50), roughness: 0.62, metalness: 0.22 });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: mixColor(T.bg, T.accent, 0.58), roughness: 0.34, metalness: 0.45,
+    emissive: T.accent, emissiveIntensity: PALETTE.mode === 'dark' ? 0.17 : 0.02,
+  });
+  const rim = new THREE.Mesh(slabGeometry(11.08, 0.34, 0.98, 0.10), rimMat);
+  rim.position.y = -0.14;
+  rim.castShadow = true; rim.receiveShadow = true;
+  scene.add(rim);
+  const base = new THREE.Mesh(slabGeometry(10.68, 0.72, 0.82, 0.10), baseMat);
+  base.position.y = 0;
+  base.castShadow = true; base.receiveShadow = true;
+  scene.add(base);
+
+  // 81 tiles, each with its own material so it can tint and glow on its own.
+  cellMats = []; cells = [];
+  cellGeo = slabGeometry(0.90, 0.14, 0.15, 0.035);
+  for (let i = 0; i < 81; i++) {
+    const r = (i / 9) | 0, c = i % 9;
+    const mat = new THREE.MeshStandardMaterial({
+      color: TILE.empty.clone(), roughness: 0.42, metalness: 0.16, emissive: T.accent, emissiveIntensity: 0,
+    });
+    const mesh = new THREE.Mesh(cellGeo, mat);
+    mesh.position.set(c - 4, BASE_Y, r - 4);
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.userData = { index: i, lift: 0 };
+    scene.add(mesh);
+    cellMats.push(mat); cells.push(mesh);
+  }
+
+  // Raised inner box rails and a thicker outer frame.
+  const railMat = new THREE.MeshStandardMaterial({ color: mixColor(T.fg, T.bg, 0.38), roughness: 0.32, metalness: 0.55 });
+  const frameMat = new THREE.MeshStandardMaterial({
+    color: mixColor(T.bg, T.accent, 0.68), roughness: 0.30, metalness: 0.50,
+    emissive: T.accent, emissiveIntensity: PALETTE.mode === 'dark' ? 0.42 : 0.03,
+  });
+  const innerH = new THREE.BoxGeometry(9.16, 0.065, 0.062);
+  for (const z of [-1.5, 1.5]) {
+    const m = new THREE.Mesh(innerH, railMat); m.position.set(0, 0.155, z); m.castShadow = true; scene.add(m);
+  }
+  for (const x of [-1.5, 1.5]) {
+    const m = new THREE.Mesh(innerH, railMat); m.position.set(x, 0.155, 0); m.rotation.y = Math.PI / 2; m.castShadow = true; scene.add(m);
+  }
+  const outerH = new THREE.BoxGeometry(9.16, 0.092, 0.105);
+  for (const z of [-4.52, 4.52]) {
+    const m = new THREE.Mesh(outerH, frameMat); m.position.set(0, 0.150, z); m.castShadow = true; scene.add(m);
+  }
+  for (const x of [-4.52, 4.52]) {
+    const m = new THREE.Mesh(outerH, frameMat); m.position.set(x, 0.150, 0); m.rotation.y = Math.PI / 2; m.castShadow = true; scene.add(m);
+  }
+
+  // Four small glowing gems on the tray corners.
+  const gemMat = new THREE.MeshStandardMaterial({
+    color: mixColor(T.bg, T.accent, 0.72), roughness: 0.2, metalness: 0.35,
+    emissive: T.accent, emissiveIntensity: PALETTE.mode === 'dark' ? 1.15 : 0.08,
+  });
+  const gemGeo = new THREE.OctahedronGeometry(0.17, 0);
+  gems = [];
+  for (const [x, z] of [[-5.02, -5.02], [5.02, -5.02], [-5.02, 5.02], [5.02, 5.02]]) {
+    const gem = new THREE.Mesh(gemGeo, gemMat);
+    gem.position.set(x, 0.16, z);
+    gem.scale.set(1, 1.35, 1);
+    gem.castShadow = true;
+    scene.add(gem);
+    gems.push(gem);
+  }
+
+  // Floating dust around the play area, tinted from the palette.
+  const pCount = 150;
+  const pPos = new Float32Array(pCount * 3), pCol = new Float32Array(pCount * 3);
+  const dustColors = [T.accent, T.yellow, T.cyan, T.fg];
+  for (let i = 0; i < pCount; i++) {
+    const radius = 7.4 + random() * 9.0, angle = random() * Math.PI * 2;
+    pPos[i * 3] = Math.cos(angle) * radius;
+    pPos[i * 3 + 1] = 0.1 + random() * 3.8;
+    pPos[i * 3 + 2] = Math.sin(angle) * radius;
+    const c = dustColors[Math.floor(random() * dustColors.length)];
+    pCol[i * 3] = c.r; pCol[i * 3 + 1] = c.g; pCol[i * 3 + 2] = c.b;
+  }
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+  pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+  const pMat = new THREE.PointsMaterial({
+    size: PALETTE.mode === 'dark' ? 0.11 : 0.09, vertexColors: true, sizeAttenuation: true,
+    transparent: true, opacity: PALETTE.mode === 'dark' ? 0.82 : 0.55, depthWrite: false,
+    blending: PALETTE.mode === 'dark' ? THREE.AdditiveBlending : THREE.NormalBlending,
+  });
+  particles = new THREE.Points(pGeo, pMat);
+  scene.add(particles);
+
+  // Accent and warm fill lights, kept in physical units for three.js 0.180.
+  const fillLight = new THREE.PointLight(PALETTE.accent, PALETTE.mode === 'dark' ? 120 : 40, 40, 2);
+  fillLight.position.set(-8, 10, 8);
+  scene.add(fillLight);
+  const warmLight = new THREE.PointLight(PALETTE.yellow, PALETTE.mode === 'dark' ? 70 : 25, 35, 2);
+  warmLight.position.set(9, 7, -7);
+  scene.add(warmLight);
+}
+
+function setupBloom() {
+  if (PALETTE.mode !== 'dark') return;
+  if (!THREE.EffectComposer || !THREE.RenderPass || !THREE.UnrealBloomPass || !THREE.OutputPass) return;
+  composer = new THREE.EffectComposer(renderer);
+  composer.addPass(new THREE.RenderPass(scene, camera));
+  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.46, 0.55, 0.74);
+  composer.addPass(bloomPass);
+  composer.addPass(new THREE.OutputPass());
+}
+
+// -----------------------------------------------------------------------------
+// Board helpers and UI.
+// -----------------------------------------------------------------------------
+const isPeer = (a, b) => {
+  if (a === b) return false;
+  const ar = (a / 9) | 0, ac = a % 9, br = (b / 9) | 0, bc = b % 9;
+  return ar === br || ac === bc || (((ar / 3) | 0) === ((br / 3) | 0) && ((ac / 3) | 0) === ((bc / 3) | 0));
+};
+
+function tone(freq, seconds = 0.08, type = 'triangle', slideTo = freq, volume = 0.06) {
+  sound(freq, seconds, type, slideTo, volume);
+}
+
+function toast(text, kind = '', seconds = 2.4) {
+  toastText = text; toastKind = kind; statusTimer = seconds; statusSeen = '';
+}
+
+function noteDigits() {
+  return [0, 523.25, 587.33, 659.25, 698.46, 783.99, 880.0, 987.77, 1046.5, 1174.66];
+}
+
+function refreshLabels() {
+  const playing = state === 'playing';
+  const selVal = board[selected] || 0, cur = selected;
+  for (let i = 0; i < 81; i++) {
+    const el = labelEls[i];
+    const v = board[i];
+    const cls = ['vcell'];
+    if (puzzle[i] !== 0) cls.push('given');
+    else if (v !== 0) cls.push('user');
+    if (playing && i === cur) cls.push('sel');
+    if (playing && selVal && v === selVal && i !== cur) cls.push('same');
+    if (v !== 0 && v !== solution[i]) cls.push('bad');
+    const hasNotes = v === 0 && notes[i] !== 0;
+    const sig = `${cls.join(' ')}|${v}|${hasNotes ? notes[i] : 0}`;
+    if (labelSig[i] === sig) continue;
+    labelSig[i] = sig;
+    el.className = cls.join(' ');
+    el.style.fontSize = `${hasNotes ? notesFontPx : labelFontPx || 20}px`;
+    if (v !== 0) {
+      el.innerHTML = `<span class="big">${v}</span>`;
+    } else if (hasNotes) {
+      let html = '<span class="notes">';
+      for (let d = 1; d <= 9; d++) html += `<i class="${notes[i] & (1 << (d - 1)) ? 'on' : ''}">${d}</i>`;
+      el.innerHTML = `${html}</span>`;
+    } else {
+      el.innerHTML = '';
+    }
+  }
+  updateTools();
+  updateCounts();
+}
+
+function updateTools() {
+  const lv = LEVELS[levelIndex];
+  const left = Math.max(0, lv.hints - hintsUsed);
+  $('btn-notes').classList.toggle('active', noteMode);
+  $('notes-state').textContent = noteMode ? 'ВКЛ' : 'ВЫКЛ';
+  $('btn-undo').disabled = undoStack.length === 0;
+  $('hint-count').textContent = String(left);
+  $('btn-hint').disabled = left <= 0;
+}
+
+function updateCounts() {
+  const counts = new Int8Array(10);
+  for (let i = 0; i < 81; i++) if (board[i]) counts[board[i]]++;
+  for (let d = 1; d <= 9; d++) {
+    const btn = numBtns[d - 1];
+    if (!btn) continue;
+    const left = Math.max(0, 9 - counts[d]);
+    btn.querySelector('small').textContent = String(left);
+    btn.classList.toggle('done', left === 0);
+  }
+}
+
+function updatePicker() {
+  for (const btn of document.querySelectorAll('#difficulty-picker button')) {
+    btn.classList.toggle('selected', Number(btn.dataset.level) === levelIndex);
+  }
+}
+
+function syncInterface() {
+  const ui = `${state}|${levelIndex}|${noteMode}`;
+  if (ui !== uiSeen) {
+    uiSeen = ui;
+    const lv = LEVELS[levelIndex];
+    const badge = $('difficulty');
+    badge.textContent = lv.name;
+    badge.style.background = `var(--${LEVEL_COLORS[levelIndex]})`;
+    dockEl.classList.toggle('show', state === 'playing');
+    dockEl.inert = state !== 'playing';
+    updateTools();
+    updatePicker();
+  }
+  const st = statusTimer > 0 ? `${toastText}|${toastKind}` : '';
+  if (st !== statusSeen) {
+    statusSeen = st;
+    const el = $('status');
+    el.textContent = statusTimer > 0 ? toastText : '';
+    el.className = statusTimer > 0 ? `show ${toastKind}` : '';
+  }
+}
+
+function applyLabelFonts() {
+  for (let i = 0; i < 81; i++) {
+    const hasNotes = board[i] === 0 && notes[i] !== 0;
+    labelEls[i].style.fontSize = `${hasNotes ? notesFontPx : labelFontPx}px`;
+  }
+}
+
+// Project the corners of the middle cell, so HTML digits always match the 3D tiles.
+function layoutLabels() {
+  _proj.set(-0.45, BASE_Y + 0.02, 0).project(camera);
+  const lx = (_proj.x * 0.5 + 0.5) * innerWidth, ly = (-_proj.y * 0.5 + 0.5) * innerHeight;
+  _proj.set(0.45, BASE_Y + 0.02, 0).project(camera);
+  const rx = (_proj.x * 0.5 + 0.5) * innerWidth, ry = (-_proj.y * 0.5 + 0.5) * innerHeight;
+  const wpx = Math.hypot(rx - lx, ry - ly);
+  _proj.set(0, BASE_Y + 0.02, -0.45).project(camera);
+  const nx = (_proj.x * 0.5 + 0.5) * innerWidth, ny = (-_proj.y * 0.5 + 0.5) * innerHeight;
+  _proj.set(0, BASE_Y + 0.02, 0.45).project(camera);
+  const fx = (_proj.x * 0.5 + 0.5) * innerWidth, fy = (-_proj.y * 0.5 + 0.5) * innerHeight;
+  const hpx = Math.hypot(fx - nx, fy - ny);
+  labelFontPx = Math.max(9, Math.min(wpx * 0.55, hpx * 0.74));
+  notesFontPx = Math.max(7, Math.min(wpx * 0.49, hpx * 0.61));
+  applyLabelFonts();
+}
+
+function placeLabels() {
+  for (let i = 0; i < 81; i++) {
+    const r = (i / 9) | 0, c = i % 9;
+    const lift = cells[i]?.userData.lift || 0;
+    _proj.set(c - 4, BASE_Y + 0.33 + lift, r - 4).project(camera);
+    const x = (_proj.x * 0.5 + 0.5) * innerWidth, y = (-_proj.y * 0.5 + 0.5) * innerHeight;
+    labelEls[i].style.transform = `translate(-50%, -50%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Game rules: selection, entry, notes, undo, hints, winning.
+// -----------------------------------------------------------------------------
+function selectCell(index) {
+  if (index === selected) return;
+  selected = index;
+  tone(620, 0.022, 'sine', 670, 0.022);
+  refreshLabels();
+}
+
+function pushUndo() {
+  undoStack.push({
+    puzzle: puzzle.slice(), board: board.slice(), notes: notes.slice(),
+    hintsUsed, mistakes, selected,
+  });
+  if (undoStack.length > 100) undoStack.shift();
+}
+
+function removeNoteFromPeers(index, digit) {
+  const r = (index / 9) | 0, c = index % 9, n = digit - 1;
+  const br = ((r / 3) | 0) * 3, bc = ((c / 3) | 0) * 3;
+  for (let k = 0; k < 9; k++) {
+    notes[r * 9 + k] &= ~(1 << n);
+    notes[k * 9 + c] &= ~(1 << n);
+    notes[(br + ((k / 3) | 0)) * 9 + bc + (k % 3)] &= ~(1 << n);
+  }
+}
+
+function unitComplete(index) {
+  const r = (index / 9) | 0, c = index % 9, br = ((r / 3) | 0) * 3, bc = ((c / 3) | 0) * 3;
+  let row = true, col = true, box = true;
+  for (let k = 0; k < 9; k++) {
+    if (board[r * 9 + k] !== solution[r * 9 + k]) row = false;
+    if (board[k * 9 + c] !== solution[k * 9 + c]) col = false;
+    const bi = (br + ((k / 3) | 0)) * 9 + bc + (k % 3);
+    if (board[bi] !== solution[bi]) box = false;
+  }
+  return row || col || box;
+}
+
+function checkSolvedOrFull() {
+  let full = true;
+  for (let i = 0; i < 81; i++) if (board[i] === 0) { full = false; break; }
+  if (!full) return;
+  let solved = true;
+  for (let i = 0; i < 81; i++) if (board[i] !== solution[i]) { solved = false; break; }
+  if (solved) winRound();
+  else {
+    shake = Math.max(shake, 0.32);
+    noise(0.32, 0.20, 480);
+    toast('Поле заполнено, но остались ошибки — исправьте красные клетки', 'bad', 3.4);
+  }
+}
+
+function enterDigit(n) {
+  if (state !== 'playing') return;
+  const i = selected;
+  if (puzzle[i] !== 0) {
+    noise(0.05, 0.06, 420);
+    toast('Эта клетка уже открыта — выберите пустую', '', 1.5);
+    return;
+  }
+  if (noteMode) {
+    if (board[i] !== 0) {
+      noise(0.05, 0.06, 420);
+      toast('В этой клетке уже есть цифра — сначала сотрите её', '', 1.7);
+      return;
+    }
+    pushUndo();
+    notes[i] ^= 1 << (n - 1);
+    tone(750 + n * 36, 0.035, 'triangle', 820 + n * 36, 0.04);
+    refreshLabels();
+    saveState();
+    return;
+  }
+  if (board[i] === n) return;
+  pushUndo();
+  const bit = 1 << (n - 1);
+  board[i] = n;
+  notes[i] = 0;
+  removeNoteFromPeers(i, n);
+  const correct = n === solution[i];
+  if (correct) {
+    popAnim[i] = 1;
+    errFlash[i] = 0;
+    const freq = noteDigits()[n];
+    tone(freq, 0.085, 'triangle', freq * 1.02, 0.065);
+    if (unitComplete(i)) {
+      tone(freq * 1.5, 0.20, 'sine', freq * 2, 0.045);
+      toast('Линия или квадрат собраны!', 'good', 1.8);
+    }
+  } else {
+    mistakes++;
+    errFlash[i] = 1;
+    popAnim[i] = 0.5;
+    shake = Math.max(shake, 0.22);
+    noise(0.17, 0.17, 640);
+    tone(150, 0.12, 'sawtooth', 92, 0.075);
+    const r = (i / 9) | 0, c = i % 9;
+    let conflict = false;
+    for (let k = 0; k < 9; k++) {
+      if (k !== c && board[r * 9 + k] === n) conflict = true;
+      if (k !== r && board[k * 9 + c] === n) conflict = true;
+    }
+    const br = ((r / 3) | 0) * 3, bc = ((c / 3) | 0) * 3;
+    for (let k = 0; k < 9; k++) {
+      const idx = (br + ((k / 3) | 0)) * 9 + bc + (k % 3);
+      if (idx !== i && board[idx] === n) conflict = true;
+    }
+    toast(conflict ? `Цифра ${n} уже есть в этой строке, столбце или квадрате` : 'Не та цифра — попробуйте другую', 'bad', 2.2);
+  }
+  refreshLabels();
+  saveState();
+  checkSolvedOrFull();
+}
+
+function eraseSelected() {
+  if (state !== 'playing') return;
+  const i = selected;
+  if (puzzle[i] !== 0) {
+    noise(0.05, 0.06, 420);
+    toast('Открытые клетки изменить нельзя', '', 1.5);
+    return;
+  }
+  if (board[i] === 0 && notes[i] === 0) return;
+  pushUndo();
+  board[i] = 0;
+  notes[i] = 0;
+  errFlash[i] = 0;
+  tone(310, 0.07, 'triangle', 240, 0.055);
+  refreshLabels();
+  saveState();
+}
+
+function toggleNotes() {
+  if (state !== 'playing') return;
+  noteMode = !noteMode;
+  tone(noteMode ? 740 : 520, 0.07, 'triangle', noteMode ? 880 : 440, 0.055);
+  updateTools();
+  toast(noteMode ? 'Режим заметок включён' : 'Режим заметок выключен', '', 1.4);
+  saveState();
+}
+
+function undo() {
+  if (state !== 'playing') return;
+  if (!undoStack.length) {
+    noise(0.05, 0.05, 420);
+    toast('Отменять пока нечего', '', 1.3);
+    return;
+  }
+  const u = undoStack.pop();
+  puzzle = u.puzzle; board = u.board; notes = u.notes;
+  hintsUsed = u.hintsUsed; mistakes = u.mistakes; selected = u.selected;
+  errFlash.fill(0); popAnim.fill(0); hintGlow.fill(0);
+  tone(380, 0.085, 'triangle', 290, 0.06);
+  refreshLabels();
+  saveState();
+}
+
+function useHint() {
+  if (state !== 'playing') return;
+  const lv = LEVELS[levelIndex];
+  if (hintsUsed >= lv.hints) {
+    noise(0.10, 0.08, 500);
+    toast('Подсказки на этом уровне закончились', 'bad', 1.8);
+    return;
+  }
+  const eligible = i => puzzle[i] === 0 && board[i] !== solution[i];
+  let idx = eligible(selected) ? selected : -1;
+  if (idx < 0) {
+    const list = [];
+    for (let i = 0; i < 81; i++) if (eligible(i)) list.push(i);
+    if (!list.length) return;
+    idx = list[Math.floor(random() * list.length)];
+  }
+  pushUndo();
+  const val = solution[idx];
+  puzzle[idx] = val;
+  board[idx] = val;
+  notes[idx] = 0;
+  errFlash[idx] = 0;
+  popAnim[idx] = 1.35;
+  hintGlow[idx] = 1;
+  removeNoteFromPeers(idx, val);
+  hintsUsed++;
+  selected = idx;
+  tone(784, 0.10, 'sine', 1175, 0.075);
+  tone(1175, 0.24, 'triangle', 1568, 0.05);
+  toast(`Подсказка: здесь стоит цифра ${val}`, 'good', 2.0);
+  refreshLabels();
+  saveState();
+  checkSolvedOrFull();
+}
+
+function winRound() {
+  const wonLevel = levelIndex;
+  const lv = LEVELS[wonLevel];
+  const time = Math.floor(elapsed);
+  solvedGlow = 1;
+  for (let i = 0; i < 81; i++) {
+    popAnim[i] = 0.9 + ((i % 9) + ((i / 9) | 0)) * 0.022;
+    errFlash[i] = 0; hintGlow[i] = 0;
+  }
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, k) => sound(f, 0.62, 'triangle', f, 0.055 - k * 0.005));
+  noise(0.5, 0.07, 3200);
+  if (!FIXED_SEED) saved.remove('state');
+  undoStack = [];
+  const nextLevel = Math.min(LEVELS.length - 1, wonLevel + 1);
+  levelIndex = nextLevel;
+  if (!FIXED_SEED) saved.set('level', levelIndex);
+  const nextText = wonLevel < LEVELS.length - 1
+    ? `Дальше: ${LEVELS[nextLevel].name}`
+    : 'Покорён и «Эксперт» — впереди новый!';
+  score = time;
+  endRound(true, {
+    title: 'РЕШЕНО!',
+    detail: `${lv.name} · ${formatScore(time)} · подсказок: ${hintsUsed} · ошибок: ${mistakes}. ${nextText}`,
+  });
+  if ($('over-best').textContent) $('over-best').textContent = 'Новый рекорд времени!';
+  updateTools();
+  updateCounts();
+}
+
+// -----------------------------------------------------------------------------
+// build, reset, update, draw, resized.
+// -----------------------------------------------------------------------------
+function build() {
+  dockEl = $('dock');
+  labelLayer = $('labels');
+  numBtns = [...document.querySelectorAll('#numpad button')];
+  labelEls = []; labelSig = [];
+  for (let i = 0; i < 81; i++) {
+    const el = document.createElement('div');
+    el.className = 'vcell';
+    el.style.willChange = 'transform';
+    labelLayer.appendChild(el);
+    labelEls.push(el); labelSig.push('');
+  }
+
+  // Buttons and pointer controls. Keyboard shortcuts stay in ACTIONS.
+  for (const btn of numBtns) btn.addEventListener('click', () => enterDigit(Number(btn.dataset.num)));
+  $('btn-notes').addEventListener('click', toggleNotes);
+  $('btn-undo').addEventListener('click', undo);
+  $('btn-erase').addEventListener('click', eraseSelected);
+  $('btn-hint').addEventListener('click', useHint);
+  $('btn-new').addEventListener('click', () => startRound());
+  $('start-btn').addEventListener('click', () => startRound());
+  $('resume-btn').addEventListener('click', () => {
+    if (state !== 'paused') return;
+    show('playing');
+    tone(440, 0.08, 'triangle', 660, 0.05);
+  });
+  $('pause-new-btn').addEventListener('click', () => startRound());
+  $('again-btn').addEventListener('click', () => startRound());
+  for (const btn of document.querySelectorAll('#difficulty-picker button')) {
+    btn.addEventListener('click', () => {
+      const next = Math.max(0, Math.min(LEVELS.length - 1, Number(btn.dataset.level) || 0));
+      if (next === levelIndex) return;
+      levelIndex = next;
+      if (!FIXED_SEED) saved.set('level', levelIndex);
+      tone(noteDigits()[next + 2], 0.06, 'triangle', noteDigits()[next + 3], 0.05);
+      updatePicker();
+    });
+  }
+  addEventListener('pagehide', saveState);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveState(); });
+
+  setupWorld();
+  setupBloom();
+  updatePicker();
+}
+
+function resized() {
+  camera.clearViewOffset();
+  const narrow = innerWidth <= 820;
+  const margin = narrow ? 0.69 : 0.74;
+  fitCamera(11.7, 11.7, { tilt: 0.93, target: [0, 0, 0], margin });
+  // The dock sits at the bottom; with the compact two-row dock the board moves up a little.
+  const dockH = dockEl ? dockEl.offsetHeight : 64;
+  const shift = Math.min(42, Math.max(0, (dockH + 16 - 66) / 2));
+  if (shift > 0.5) camera.setViewOffset(innerWidth, innerHeight, 0, shift, innerWidth, innerHeight);
+  if (composer) composer.setSize(innerWidth, innerHeight);
+  metricsDirty = true;
+}
+
+function reset() {
+  errFlash.fill(0); popAnim.fill(0); hintGlow.fill(0);
+  solvedGlow = 0; hoverIndex = -1; labelSig.fill(''); metricsDirty = true;
+  if (!booted) {
+    booted = true;
+    if (restoreState()) {
+      score = elapsed;
+      show('playing');
+      refreshLabels();
+      return;
+    }
+  }
+  const lv = LEVELS[levelIndex];
+  const made = createPuzzle(lv);
+  solution = made.sol;
+  puzzle = made.puz;
+  board = puzzle.slice();
+  notes = new Int16Array(81);
+  selected = 0;
+  while (selected < 81 && board[selected] !== 0) selected++;
+  noteMode = false; hintsUsed = 0; mistakes = 0; elapsed = 0; score = 0;
+  undoStack = []; saveDelay = 0; statusTimer = 0; toastText = ''; toastKind = ''; statusSeen = '';
+  refreshLabels();
+}
+
+function update(dt) {
+  elapsed += dt;
+  score = elapsed;
+  if (statusTimer > 0) statusTimer = Math.max(0, statusTimer - dt);
+  saveDelay -= dt;
+  if (saveDelay <= 0) { saveDelay = 2; saveState(); }
+
+  let dr = 0, dc = 0;
+  if (wasPressed('up')) dr--; else if (wasPressed('down')) dr++;
+  if (wasPressed('left')) dc--; else if (wasPressed('right')) dc++;
+  if (dr || dc) {
+    const r = Math.min(8, Math.max(0, ((selected / 9) | 0) + dr));
+    const c = Math.min(8, Math.max(0, (selected % 9) + dc));
+    selectCell(r * 9 + c);
+  }
+
+  if (wasClicked(0)) {
+    const hit = pick(cells);
+    if (hit) selectCell(hit.object.userData.index);
+  }
+  if (wasClicked(2)) {
+    const hit = pick(cells);
+    if (hit) { selectCell(hit.object.userData.index); eraseSelected(); }
+  }
+  if (state !== 'playing') return;
+
+  if (wasPressed('notes')) toggleNotes();
+  if (wasPressed('undo')) undo();
+  if (wasPressed('hint')) useHint();
+  for (let n = 1; n <= 9 && state === 'playing'; n++) if (wasPressed(`num${n}`)) enterDigit(n);
+  if (state === 'playing' && wasPressed('erase')) eraseSelected();
+}
+
+function draw(dt) {
+  animTime += dt;
+
+  // Entering a new screen (especially starting/resuming a round) refreshes the labels' highlight states.
+  if (stateSeen !== state) {
+    if (state === 'paused' && stateSeen === 'playing') saveState();
+    stateSeen = state;
+    refreshLabels();
+  }
+
+  if (state === 'playing') {
+    const hit = pick(cells);
+    hoverIndex = hit ? hit.object.userData.index : -1;
+  } else {
+    hoverIndex = -1;
+  }
+
+  if (metricsDirty) {
+    metricsDirty = false;
+    layoutLabels();
+  }
+
+  if (state === 'won') solvedGlow = 1;
+  else solvedGlow = Math.max(0, solvedGlow - dt * 0.6);
+
+  const selVal = board[selected] || 0;
+  const playing = state === 'playing';
+  const won = state === 'won';
+  const dark = PALETTE.mode === 'dark';
+  const tintSpeed = 1 - Math.exp(-dt * 15);
+  for (let i = 0; i < 81; i++) {
+    const mesh = cells[i], mat = cellMats[i], v = board[i];
+    let key;
+    if (won) key = 'solved';
+    else if (v !== 0 && v !== solution[i]) key = 'bad';
+    else if (playing && i === selected) key = 'selected';
+    else if (playing && selVal && v === selVal) key = 'same';
+    else if (playing && isPeer(i, selected)) key = 'peer';
+    else if (puzzle[i] !== 0) key = 'given';
+    else if (v !== 0) key = 'user';
+    else key = 'empty';
+
+    mat.color.lerp(TILE[key], tintSpeed);
+
+    const liftTarget = playing ? (i === selected ? 0.095 : i === hoverIndex ? 0.042 : 0) : 0;
+    mesh.userData.lift = THREE.MathUtils.damp(mesh.userData.lift, liftTarget, 16, dt);
+    mesh.position.y = BASE_Y + mesh.userData.lift;
+    const pop = popAnim[i];
+    const s = 1 + pop * 0.11;
+    mesh.scale.set(s, 1, s);
+
+    let glow = 0, glowColor = T.accent;
+    if (playing && i === selected) { glow = 0.44; glowColor = T.accent; }
+    else if (playing && i === hoverIndex) { glow = 0.12; glowColor = T.accent; }
+    if (errFlash[i] > 0) { glow = Math.max(glow, errFlash[i] * 1.55); glowColor = T.red; }
+    if (hintGlow[i] > 0) { glow = Math.max(glow, hintGlow[i] * 1.35); glowColor = T.green; }
+    if (won) { glow = 0.38 + 0.14 * Math.sin(animTime * 3.2 + i * 0.17); glowColor = T.green; }
+    mat.emissive.copy(glowColor);
+    mat.emissiveIntensity = THREE.MathUtils.damp(mat.emissiveIntensity, dark ? glow : glow * 0.22, 10, dt);
+
+    if (pop > 0) popAnim[i] = Math.max(0, pop - dt * 3.2);
+    if (errFlash[i] > 0) errFlash[i] = Math.max(0, errFlash[i] - dt * 2.1);
+    if (hintGlow[i] > 0) hintGlow[i] = Math.max(0, hintGlow[i] - dt * 1.15);
+  }
+
+  if (particles) {
+    particles.rotation.y = animTime * 0.026;
+    particles.position.y = Math.sin(animTime * 0.35) * 0.12;
+  }
+  if (ringGroup) ringGroup.rotation.y = animTime * 0.042;
+  for (let i = 0; i < gems.length; i++) {
+    const gem = gems[i];
+    gem.rotation.y = animTime * 0.55 + i * 1.1;
+    gem.position.y = 0.16 + Math.sin(animTime * 1.3 + i * 1.7) * 0.03 + Math.min(0.12, solvedGlow * 0.12);
+  }
+
+  placeLabels();
+  syncInterface();
+}
+
+// =============================================================================
+// THE FRAME, PART TWO: screens, rounds and the loop. Keep it.
+// =============================================================================
+$('best').textContent = best === null ? '—' : formatScore(best);
+
+function show(next) {
+  state = next;
+  for (const id of ['title', 'paused', 'over', 'help']) $(id).classList.toggle('show', id === next || (id === 'over' && next === 'won'));
+}
+
+function startRound() {
+  reset();
+  _stepPressed.clear();               // the key that started the round is not its first move
+  _stepClicks.clear();
+  show('playing');
+  sound(440, 0.12, 'square', 880);
+}
+
+function endRound(won, { title, detail } = {}) {
+  if (state !== 'playing') return;
+  // A first round that scored nothing sets no best worth cheering.
+  const isBest = BEST_IS === 'lower' ? won && (best === null || score < best) : score > (best ?? 0);
+  if (isBest) { best = score; saved.set('best', best); $('best').textContent = formatScore(best); }
+  $('over-title').textContent = title ?? (won ? 'YOU WIN' : 'GAME OVER');
+  $('over-detail').textContent = detail ?? `Score ${formatScore(score)}`;
+  $('over-best').textContent = isBest ? 'New best!' : '';
+  show(won ? 'won' : 'over');
+}
+
+for (const line of document.querySelectorAll('.leave')) line.hidden = history.length <= 1;
+
+// The loop: keys → fixed-step simulation → draw → render. Game rules never run in draw.
+const STEP = 1 / 120, _clock = new THREE.Clock();
+let _accumulator = 0;
+
+function frame() {
+  const dt = Math.min(_clock.getDelta(), 0.1);       // a hidden window must not leap ahead
+
+  if (wasPressed('mute')) { _muted = !_muted; saved.set('muted', _muted); }
+  if (state === 'help') {
+    if (_pressed.size) show(_helpFrom);
+  } else if (wasPressed('help') && state !== 'playing') {
+    _helpFrom = state;
+    show('help');
+  } else if ((state === 'title' || state === 'over' || state === 'won') && wasPressed('pause') && history.length > 1) {
+    history.back();                                      // back to Game Vibes, which opened the game
+  } else if (state === 'title' || state === 'over' || state === 'won') {
+    const kept = typeof screenInput === 'function' && [..._pressed].some(key => screenInput(key));
+    if (!kept && (wasPressed('action') || wasClicked(0))) startRound();
+  } else if (state === 'paused') {
+    if (wasPressed('pause')) show('playing');
+    else if (wasPressed('leave') && history.length > 1) history.back();   // back to Game Vibes, mid-round
+  } else if (wasPressed('pause')) {
+    show('paused');
+  } else {
+    _accumulator += dt;
+    for (let steps = 0; _accumulator >= STEP && steps < 12 && state === 'playing'; steps++) {
+      _inStep = true;
+      update(STEP);
+      _inStep = false;
+      _stepPressed.clear();
+      _stepClicks.clear();
+      _accumulator -= STEP;
+    }
+  }
+  if (state !== 'playing') { _accumulator = 0; _stepPressed.clear(); _stepClicks.clear(); }
+  _pressed.clear();
+  _clicks.clear();
+
+  if (typeof draw === 'function') draw(dt, _accumulator / STEP);
+  $('score').textContent = formatScore(score);
+  shake = Math.max(0, shake - dt);
+  const shakeX = (Math.random() - 0.5) * shake, shakeY = (Math.random() - 0.5) * shake;
+  camera.position.x += shakeX;
+  camera.position.y += shakeY;
+  if (composer) composer.render(); else renderer.render(scene, camera);
+  camera.position.x -= shakeX;
+  camera.position.y -= shakeY;
+}
+
+build();
+if (typeof resized === 'function') resized();
+reset();
+renderer.setAnimationLoop(frame);
+</script>
+</body>
+</html>
