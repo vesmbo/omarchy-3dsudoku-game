@@ -22,20 +22,20 @@ Omarchy. Одностраничное приложение без сборки �
 ### Omarchy Game Vibes
 
 ```bash
-git clone https://github.com/vesmbo/vibes-sudoku.git ~/Games/vibes/sudoku
+git clone https://github.com/vesmbo/omarchy-sudoku-game.git ~/Games/vibes/sudoku
 ```
 
 После этого игра появится в меню Game Vibes.
 
 ### Запуск в браузере
 
-Скачайте [ZIP-архив](https://github.com/vesmbo/vibes-sudoku/archive/refs/heads/main.zip),
+Скачайте [ZIP-архив](https://github.com/vesmbo/omarchy-sudoku-game/archive/refs/heads/main.zip),
 распакуйте и откройте `index.html`. Или клонируйте репозиторий и запустите
 локальный сервер:
 
 ```bash
-git clone https://github.com/vesmbo/vibes-sudoku.git
-cd vibes-sudoku
+git clone https://github.com/vesmbo/omarchy-sudoku-game.git
+cd omarchy-sudoku-game
 python3 -m http.server 8000
 ```
 
