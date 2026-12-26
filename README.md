@@ -15,13 +15,38 @@ Omarchy. Одностраничное приложение без сборки �
 - Русский интерфейс, неоновая 3D-тема, подстраивающаяся под тему Game Vibes.
 - Работает как локальный файл — достаточно открыть `index.html` в браузере.
 
-## Запуск
+## Установка
 
-В браузере: откройте `index.html` (или раздайте папку, например
-`python3 -m http.server`).
+Сборка и зависимости не нужны — достаточно браузера.
 
-В Omarchy Game Vibes: положите папку в `~/Games/vibes/sudoku/` — игра появится
-в меню Game Vibes.
+### Omarchy Game Vibes
+
+```bash
+git clone https://github.com/vesmbo/vibes-sudoku.git ~/Games/vibes/sudoku
+```
+
+После этого игра появится в меню Game Vibes.
+
+### Запуск в браузере
+
+Скачайте [ZIP-архив](https://github.com/vesmbo/vibes-sudoku/archive/refs/heads/main.zip),
+распакуйте и откройте `index.html`. Или клонируйте репозиторий и запустите
+локальный сервер:
+
+```bash
+git clone https://github.com/vesmbo/vibes-sudoku.git
+cd vibes-sudoku
+python3 -m http.server 8000
+```
+
+Затем откройте <http://localhost:8000>.
+
+### Обновление
+
+```bash
+cd ~/Games/vibes/sudoku
+git pull
+```
 
 ## Управление
 
