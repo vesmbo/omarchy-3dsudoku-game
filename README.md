@@ -22,7 +22,7 @@ Omarchy. Одностраничное приложение без сборки �
 ### Omarchy Game Vibes
 
 ```bash
-git clone https://github.com/vesmbo/omarchy-3dsudoku-game.git ~/Games/vibes/sudoku
+git clone https://github.com/vesmbo/omarchy-3dsudoku-game.git ~/Games/vibes/3dsudoku
 ```
 
 После этого игра появится в меню Game Vibes.
@@ -44,7 +44,7 @@ python3 -m http.server 8000
 ### Обновление
 
 ```bash
-cd ~/Games/vibes/sudoku
+cd ~/Games/vibes/3dsudoku
 git pull
 ```
 
